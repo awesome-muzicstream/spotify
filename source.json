@@ -1,0 +1,7 @@
+{
+  "id": "spotify",
+  "name": "Spotify",
+  "description": "Spotify's catalog (search, albums, artists, playlists, link import) without an account; with your own Premium account logged in at /login it also plays (Windows only).",
+  "folder": false,
+  "setup": "/login"
+}

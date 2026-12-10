@@ -1,0 +1,101 @@
+name: Release
+
+# A GitHub release per version: tag spotify-v<version from Cargo.toml>, with source.json and the
+# standalone executable for Windows, macOS and Linux. Bumping `version` in Cargo.toml publishes it.
+# Same tag and asset names as the source releases of MuzicStream, so the desktop app can host it
+# from a source list.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"//p' Cargo.toml | head -1)
+          tag="spotify-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag exists"; else echo "tag=$tag" >> "$GITHUB_OUTPUT"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x86_64 }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-aarch64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x86_64 }
+          - { os: windows-11-arm, target: aarch64-pc-windows-msvc, name: windows-aarch64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x86_64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-aarch64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --locked --bin muzic-spotify --target ${{ matrix.target }}
+      - run: |
+          ext=""; [[ "${{ matrix.target }}" == *windows* ]] && ext=".exe"
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/muzic-spotify$ext" "dist/muzic-spotify-${{ matrix.name }}$ext"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*
+
+  release:
+    needs: [plan, build]
+    # Also when some systems failed to build: the release has the executables that exist
+    if: always() && needs.plan.outputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: THIRD-PARTY.txt
+        run: |
+          {
+            cat LICENSE
+            [ -f THIRD_PARTY_LICENSES.md ] && { printf '
+
+==== Notices of this source ====
+
+'; cat THIRD_PARTY_LICENSES.md; }
+            printf '
+
+==== Rust crates ====
+
+'
+            cargo about generate --locked -c .github/about.toml .github/third-party.hbs
+          } > dist/THIRD-PARTY.txt
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls dist/muzic-* >/dev/null
+          jq --arg v "${{ needs.plan.outputs.version }}" '. + {version: $v}' source.json > dist/source.json
+          (cd dist && sha256sum * > SHA256SUMS)
+          gh release create "${{ needs.plan.outputs.tag }}" dist/* --target "$GITHUB_SHA"             --title "$(jq -r .name source.json) ${{ needs.plan.outputs.version }}"             --notes "Standalone executable of this source; licenses in THIRD-PARTY.txt."
