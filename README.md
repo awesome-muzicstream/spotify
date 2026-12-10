@@ -4,7 +4,7 @@
 
 A source for [MuzicStream](https://github.com/eierman324/MuzicStream) that brings Spotify's catalog into the player, and with your own Spotify Premium account also plays it. All code is in one file, [`spotify.rs`](spotify.rs).
 
-- **Without an account:** search, albums, artists, playlists and link import, read from Spotify's public web pages (the embed pages and the web player's anonymous token). The manifest then says `"play": false`: the source only provides data, and the player plays the songs through its other sources (found with `lookup`).
+- **Without an account:** start page, search, albums, artists, playlists and link import, read from Spotify's public web pages (the embed pages and the web player's anonymous token). The manifest then says `"play": false`: the source only provides data, and the player plays the songs through its other sources (found with `lookup`).
 - **With your own Premium account logged in (Windows only):** it also plays. The source runs Spotify's official [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) in a hidden Microsoft Edge, captures only that Edge's audio and serves it as uncompressed WAV (48 kHz, 16-bit), so the player's equalizer and effects work on it.
 
 Every Spotify track keeps its `origin` `https://open.spotify.com/track/<id>`, so songs saved in MuzicStream stay the same songs. ISRCs come from Deezer's public API when Spotify's pages do not have them.
@@ -15,6 +15,7 @@ Every Spotify track keeps its `origin` `https://open.spotify.com/track/<id>`, so
 
 | Feature | Source of the data |
 |---|---|
+| `home` | The web player's start page without an account: trending songs, popular artists, albums, radios and charts (not personalized; the region follows your IP) |
 | `search` | Web player search (anonymous token) |
 | `album`, `artist` | Web player (full album, top songs, releases, related artists); embed page if that fails |
 | `playlist` | Embed page (the first 100 songs; longer playlists are marked `truncated`) |

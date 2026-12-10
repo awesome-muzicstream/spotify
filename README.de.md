@@ -4,7 +4,7 @@
 
 Eine Quelle für [MuzicStream](https://github.com/eierman324/MuzicStream), die Spotifys Katalog in den Player bringt und mit deinem eigenen Spotify-Premium-Konto auch abspielt. Der ganze Code steht in einer Datei, [`spotify.rs`](spotify.rs).
 
-- **Ohne Konto:** Suche, Alben, Künstler, Playlists und Link-Import, gelesen aus Spotifys öffentlichen Webseiten (den Embed-Seiten und dem anonymen Token des Web-Players). Das Manifest sagt dann `"play": false`: Die Quelle liefert nur Daten, der Player spielt die Songs über seine anderen Quellen ab (gefunden mit `lookup`).
+- **Ohne Konto:** Startseite, Suche, Alben, Künstler, Playlists und Link-Import, gelesen aus Spotifys öffentlichen Webseiten (den Embed-Seiten und dem anonymen Token des Web-Players). Das Manifest sagt dann `"play": false`: Die Quelle liefert nur Daten, der Player spielt die Songs über seine anderen Quellen ab (gefunden mit `lookup`).
 - **Mit deinem eigenen Premium-Konto angemeldet (nur Windows):** Sie spielt auch ab. Die Quelle startet Spotifys offizielles [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) in einem versteckten Microsoft Edge, nimmt nur den Ton dieses Edge auf und liefert ihn als unkomprimiertes WAV (48 kHz, 16 Bit), damit Equalizer und Effekte des Players darauf wirken.
 
 Jeder Spotify-Song behält seinen `origin` `https://open.spotify.com/track/<id>`, damit in MuzicStream gespeicherte Songs dieselben Songs bleiben. ISRCs kommen aus Deezers öffentlicher API, wenn Spotifys Seiten keine haben.
@@ -15,6 +15,7 @@ Jeder Spotify-Song behält seinen `origin` `https://open.spotify.com/track/<id>`
 
 | Funktion | Woher die Daten kommen |
 |---|---|
+| `home` | Startseite des Web-Players ohne Konto: Trend-Songs, beliebte Künstler, Alben, Radios und Charts (nicht personalisiert; die Region richtet sich nach deiner IP) |
 | `search` | Suche des Web-Players (anonymes Token) |
 | `album`, `artist` | Web-Player (ganzes Album, Top-Songs, Veröffentlichungen, ähnliche Künstler); Embed-Seite, wenn das scheitert |
 | `playlist` | Embed-Seite (die ersten 100 Songs; längere Playlists sind als `truncated` markiert) |

@@ -1,5 +1,5 @@
 //! MuzicStream source "Spotify": Spotify's catalog without an account, and with your own Premium account also playback.
-//! Catalog: search, albums, artists, playlists, lookup and link import, read from Spotify's public web pages
+//! Catalog: start page, search, albums, artists, playlists, lookup and link import, read from Spotify's public web pages
 //! (embed pages and the web player's anonymous token, the approach of idonthavespotify, MIT). ISRCs come from
 //! Deezer's public API. Link import also reads Deezer, YouTube (Music), Apple Music and SoundCloud links.
 //! Playback (only when logged in, Windows only): the source runs Spotify's official Web Playback SDK in a hidden
@@ -22,7 +22,7 @@ pub mod manifest {
     pub const SHORT: &str = "SPOT";
     pub const DESCRIPTION: &str = "Spotify's catalog (search, albums, artists, playlists, link import) without an account; with your own Premium account logged in at /login it also plays (Windows only).";
     /// `track` and `stream` are not listed: the router always offers them; they answer only when logged in.
-    pub const FEATURES: &[&str] = &["search", "album", "artist", "playlist", "lookup", "import"];
+    pub const FEATURES: &[&str] = &["search", "home", "album", "artist", "playlist", "lookup", "import"];
     /// (codec, bitrate in kbps): uncompressed 48 kHz 16-bit stereo, captured from Spotify's player
     pub const FORMATS: &[(&str, Option<u32>)] = &[("pcm", Some(1536))];
     /// Whether this source can run as a Cloudflare Worker.
@@ -372,8 +372,9 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
         Err(Error::unsupported())
     }
 
+    /// The web player's start page for visitors without an account (also when logged in).
     pub async fn home(_cx: &Ctx<'_>) -> Result<Value> {
-        Err(Error::unsupported())
+        memo("spotify:home", 1800, || async { web::home().await }).await
     }
 
     fn formats() -> Vec<Value> {
@@ -1232,6 +1233,7 @@ window.onSpotifyWebPlaybackSDKReady = () => {
         // (`"getAlbum","query","<hash>"`); they change when Spotify changes the query.
         const GET_ALBUM_HASH: &str = "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f";
         const ARTIST_OVERVIEW_HASH: &str = "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7";
+        const HOME_HASH: &str = "b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b";
         /// Most songs an embed page lists; longer playlists are cut.
         pub const EMBED_LIMIT: usize = 100;
 
@@ -1398,6 +1400,35 @@ window.onSpotifyWebPlaybackSDKReady = () => {
             if s.is_object() { Ok(s) } else { Err(Error::upstream("Spotify: no search results in the answer")) }
         }
 
+        pub async fn home() -> Result<Value> {
+            let data = pathfinder("home", HOME_HASH, json!({ "timeZone": "UTC", "sp_t": "", "facet": "", "sectionItemsLimit": 20, "homeEndUserIntegration": "INTEGRATION_WEB_PLAYER" })).await?;
+            let sections = parse_home(&data);
+            // An error, so an empty page is not cached
+            if sections.is_empty() { Err(Error::upstream("Spotify: no start page in the answer")) } else { Ok(Value::Array(sections)) }
+        }
+
+        /// Sections of the web player's `home`; its entries have the shapes of the search's.
+        pub fn parse_home(data: &Value) -> Vec<Value> {
+            items(&data["home"]["sectionContainer"]["sections"])
+                .filter_map(|s| {
+                    let entries: Vec<Value> = items(&s["sectionItems"])
+                        .map(|i| {
+                            let mut d = i["content"]["data"].clone();
+                            if d["albumOfTrack"].is_object() {
+                                d["album"] = d["albumOfTrack"].clone();
+                            }
+                            d
+                        })
+                        .collect();
+                    let list = json!({ "items": entries });
+                    let mut found = map_search(&json!({ "tracks": list, "albums": list, "artists": list, "playlists": list }));
+                    let all: Vec<Value> = ["tracks", "albums", "artists", "playlists"].iter().flat_map(|k| found[*k].as_array_mut().map(std::mem::take).unwrap_or_default()).collect();
+                    let title = s["data"]["title"]["transformedLabel"].as_str().filter(|t| !t.is_empty())?;
+                    (!all.is_empty()).then(|| json!({ "title": title, "items": all }))
+                })
+                .collect()
+        }
+
         // ---------- Pages ----------
 
         /// Album (`{album, tracks}`), artist (`{artist, sections}`), playlist (`{playlist, tracks, truncated}`) or track,
@@ -1465,7 +1496,7 @@ window.onSpotifyWebPlaybackSDKReady = () => {
 
         /// A track in the standard's format; `origin` is its open.spotify.com link (the song's identity in MuzicStream).
         pub fn track(id: &str, title: &str, artists: Vec<Value>, album: Option<Value>, ms: &Value, cover: Option<String>, explicit: bool) -> Value {
-            strip(json!({ "id": id, "type": "track", "title": title, "artists": artists, "album": album, "duration": secs(ms),
+            strip(json!({ "id": id, "type": "track", "title": title, "artists": artists, "album": album, "duration": Some(secs(ms)).filter(|s| *s > 0),
                 "cover": cover, "explicit": explicit, "origin": spotify_link("track", id) }))
         }
 
@@ -2170,6 +2201,23 @@ window.onSpotifyWebPlaybackSDKReady = () => {
             // Newer answers: `tracksV2.items[].item.data`
             let v2 = web::map_search(&json!({ "tracksV2": { "items": [{ "item": { "data": { "uri": "spotify:track:4PTG3Z6ehGkBFwjybzWkR8", "name": "X", "duration": { "totalMilliseconds": 1000 } } } }] } }));
             assert_eq!(v2["tracks"][0]["title"], "X");
+        }
+
+        #[test]
+        fn start_page() {
+            let section = |title: &str, data: Value| json!({ "data": { "title": { "transformedLabel": title } }, "sectionItems": { "items": [{ "content": { "data": data } }] } });
+            let sections = web::parse_home(&json!({ "home": { "sectionContainer": { "sections": { "items": [
+                section("Trending songs", json!({ "uri": "spotify:track:4PTG3Z6ehGkBFwjybzWkR8", "name": "X",
+                    "albumOfTrack": { "uri": "spotify:album:6eUW0wxWtzkFdaEFsTJto6", "name": "A", "coverArt": { "sources": [{ "url": "https://i.scdn.co/image/c", "width": 640 }] } } })),
+                section("Popular artists", json!({ "uri": format!("spotify:artist:{RICK}"), "profile": { "name": "Rick Astley" } })),
+                section("Nothing usable", json!({ "__typename": "NotFound" }))
+            ] } } } }));
+            assert_eq!(sections.len(), 2);
+            let song = &sections[0]["items"][0];
+            assert_eq!(song["album"], json!({ "id": "6eUW0wxWtzkFdaEFsTJto6", "title": "A" }));
+            assert_eq!(song["cover"], "https://i.scdn.co/image/c");
+            assert_eq!(song["duration"], Value::Null);
+            assert_eq!(sections[1]["items"][0]["type"], "artist");
         }
 
         #[test]
