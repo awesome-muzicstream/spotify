@@ -1,7 +1,7 @@
 name: Release
 
 # A GitHub release per version: tag spotify-v<version from Cargo.toml>, with source.json and the
-# standalone executable for Windows, macOS and Linux. Bumping `version` in Cargo.toml publishes it.
+# standalone executable for Windows and Linux (no macOS: macOS runners did not start for this repo). Bumping `version` in Cargo.toml publishes it.
 # Same tag and asset names as the source releases of MuzicStream, so the desktop app can host it
 # from a source list.
 
@@ -12,6 +12,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: true
 
 jobs:
   plan:
@@ -42,8 +46,6 @@ jobs:
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-aarch64 }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x86_64 }
           - { os: windows-11-arm, target: aarch64-pc-windows-msvc, name: windows-aarch64 }
-          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x86_64 }
-          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-aarch64 }
     defaults:
       run:
         shell: bash
