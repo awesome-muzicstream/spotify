@@ -780,7 +780,11 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
             }
             let edge = edge_path().ok_or_else(|| Error::new(500, "Microsoft Edge not found: it plays Spotify for this source"))?;
             let profile = data_dir().join("edge");
+            // Edge restarts itself when started with a compatibility layer (env __COMPAT_LAYER, e.g. set by an
+            // installer); the started process then exits at once, and every song opened another visible window.
             let child = Command::new(edge)
+                .env_remove("__COMPAT_LAYER")
+                .arg("--edge-skip-compat-layer-relaunch")
                 .arg(format!("--user-data-dir={}", profile.display()))
                 .arg(format!("--app={}/player", base()))
                 .args([
