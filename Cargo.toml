@@ -1,0 +1,49 @@
+[package]
+name = "muzic-source-spotify"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# The whole source is the single file spotify.rs: a library and a binary (`cargo run`) from the same file.
+[lib]
+name = "muzic_source_spotify"
+path = "spotify.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "muzic-spotify"
+path = "spotify.rs"
+
+# Capturing the browser's audio, only for this source and only on Windows.
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.28"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+# Shared with every source (sources/commons/Cargo.toml)
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "async-await-macro"] }
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+unicode-normalization = "0.1"
+# Only this source: one-time codes of Spotify's web player (HMAC-SHA1)
+sha1 = "0.10"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker = "0.9"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "io-util", "process", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+getrandom = "0.3"
+# Unpacking helper programs a source downloads on first use (only linked where used)
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
