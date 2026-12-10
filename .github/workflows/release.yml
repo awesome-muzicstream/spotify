@@ -25,7 +25,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"//p' Cargo.toml | head -1)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           tag="spotify-v$version"
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag exists"; else echo "tag=$tag" >> "$GITHUB_OUTPUT"; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -80,16 +80,8 @@ jobs:
         run: |
           {
             cat LICENSE
-            [ -f THIRD_PARTY_LICENSES.md ] && { printf '
-
-==== Notices of this source ====
-
-'; cat THIRD_PARTY_LICENSES.md; }
-            printf '
-
-==== Rust crates ====
-
-'
+            [ -f THIRD_PARTY_LICENSES.md ] && { printf '\n\n==== Notices of this source ====\n\n'; cat THIRD_PARTY_LICENSES.md; }
+            printf '\n\n==== Rust crates ====\n\n'
             cargo about generate --locked -c .github/about.toml .github/third-party.hbs
           } > dist/THIRD-PARTY.txt
       - env:
