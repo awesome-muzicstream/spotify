@@ -40,7 +40,7 @@ The source listens on port 8091 (`PORT`). Add `http://127.0.0.1:8091` in MuzicSt
 2. **On the computer running the source**, open `http://127.0.0.1:<PORT>/login`, enter the app's Client ID and log in with your Premium account. The login always returns through port 8091, whatever port the source runs on. It only works from that computer.
 3. To log out, delete `DATA_DIR`.
 
-Playback is real time: one song at a time, seeking restarts the song at the new point. Songs played from start to end are kept as WAV (the last 10) for downloads.
+Playback is real time: one song at a time, seeking restarts the song at the new point. Songs played from start to end, without pausing, skipping or seeking in another Spotify app, are kept as WAV (the last 10) for downloads.
 
 ## Settings
 

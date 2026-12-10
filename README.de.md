@@ -40,7 +40,7 @@ Die Quelle hört auf Port 8091 (`PORT`). Trag `http://127.0.0.1:8091` in MuzicSt
 2. **Auf dem Rechner, auf dem die Quelle läuft**, `http://127.0.0.1:<PORT>/login` öffnen, die Client-ID der App eintragen und mit deinem Premium-Konto anmelden. Die Anmeldung kommt immer über Port 8091 zurück, egal auf welchem Port die Quelle läuft. Sie geht nur von diesem Rechner aus.
 3. Zum Abmelden `DATA_DIR` löschen.
 
-Abspielen geschieht in Echtzeit: ein Song gleichzeitig, Spulen startet den Song an der neuen Stelle neu. Komplett abgespielte Songs werden als WAV aufbewahrt (die letzten 10), für Downloads.
+Abspielen geschieht in Echtzeit: ein Song gleichzeitig, Spulen startet den Song an der neuen Stelle neu. Komplett abgespielte Songs, ohne Pause, Skip oder Spulen in einer anderen Spotify-App, werden als WAV aufbewahrt (die letzten 10), für Downloads.
 
 ## Einstellungen
 

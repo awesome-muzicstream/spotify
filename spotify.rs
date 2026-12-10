@@ -594,9 +594,9 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
                 self.pcm.extend_from_slice(&pcm[..n]);
             }
 
-            /// Saves the song if it was recorded to its end.
-            pub fn finish(self) {
-                let ok = self.pcm.len() == self.want && save(&self.id, &self.pcm).is_ok();
+            /// Saves the song if it was recorded to its end and `clean`.
+            pub fn finish(self, clean: bool) {
+                let ok = clean && self.pcm.len() == self.want && save(&self.id, &self.pcm).is_ok();
                 let _ = self.done.send(Some(ok));
             }
         }
@@ -633,9 +633,10 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
         Err(Error::new(501, "this source runs on Windows only"))
     }
 
-    /// Audio held back before the first bytes go out: 3 s.
+    /// Audio held back before the first bytes go out: 0.5 s. It delays every start by as much.
+    // shortcut: small lead against hiccups, raise it if playback stutters
     #[cfg(windows)]
-    const PREBUFFER: usize = (RATE * 4 * 3) as usize;
+    const PREBUFFER: usize = (BPS / 2) as usize;
 
     #[cfg(windows)]
     async fn play(resp: Resp, id: &str, start: u64, wanted: Option<(u64, Option<u64>)>, ticket: String) -> Result<Resp> {
@@ -671,7 +672,7 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
             if !first.is_empty() && !send(std::mem::take(&mut first), &mut left) {
                 return session.stop();
             }
-            // The first seconds go out at once, so the player keeps them as a lead against hiccups
+            // The first audio goes out at once, so the player keeps it as a lead against hiccups
             let mut held = Vec::new();
             let mut primed = false;
             session.capture(|mut pcm: Vec<u8>| {
@@ -697,8 +698,9 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
             if !held.is_empty() {
                 send(held, &mut left);
             }
+            // Paused, skipped or sought in another Spotify app: the audio has gaps or jumps, so nothing is kept
             if let Some(r) = rec {
-                r.finish();
+                r.finish(!session.disturbed());
             }
             session.stop();
         });
@@ -975,7 +977,11 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
         fn remote_control(now: &State) {
             let mut active = ACTIVE.lock().unwrap();
             let Some(a) = active.as_mut() else { return };
-            let events = changes(&a.last, now, a.last.at.map_or(0, |t| t.elapsed().as_millis() as u64));
+            let ms = a.last.at.map_or(0, |t| t.elapsed().as_millis() as u64);
+            let events = changes(&a.last, now, ms);
+            if disturbs(&a.last, &events, ms) {
+                DISTURBED.store(GENERATION.load(Ordering::SeqCst), Ordering::SeqCst);
+            }
             a.last = now.clone();
             announce(&a.id, events);
         }
@@ -995,6 +1001,15 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
                 }
             }
             let _ = remote_tx().send(());
+        }
+
+        /// Playback generation last touched from another app.
+        static DISTURBED: AtomicU64 = AtomicU64::new(0);
+
+        /// Do these actions spoil a recording? Not around the song's end, where the player moves on by itself.
+        pub(super) fn disturbs(before: &State, events: &[Remote], ms: u64) -> bool {
+            let expected = before.position_ms + if before.paused { 0 } else { ms };
+            !events.is_empty() && before.prev == 0 && expected + 3000 < before.duration_ms
         }
 
         /// Remote actions between two reports `ms` apart.
@@ -1113,6 +1128,11 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
                     }
                 }
                 let _ = client.stop_stream();
+            }
+
+            /// Was this song paused, skipped or sought from another Spotify app?
+            pub fn disturbed(&self) -> bool {
+                DISTURBED.load(Ordering::SeqCst) == self.generation
             }
 
             /// Pauses the song, unless a newer one already took over.
@@ -2313,6 +2333,11 @@ window.onSpotifyWebPlaybackSDKReady = () => {
             assert_eq!(changes(&st(10_000, false, 0), &st(0, false, 1), 1000), vec![Remote::Next]);
             // The song ended on its own
             assert_eq!(changes(&st(199_000, false, 0), &st(0, false, 1), 1000), vec![]);
+            // Recordings: spoiled in the middle of the song, not by what happens at its end
+            assert!(player::disturbs(&st(10_000, false, 0), &[Remote::Pause], 1000));
+            assert!(!player::disturbs(&st(199_000, false, 0), &[Remote::Pause], 1000));
+            assert!(!player::disturbs(&st(0, false, 1), &[Remote::Pause], 1000));
+            assert!(!player::disturbs(&st(10_000, false, 0), &[], 1000));
         }
 
         #[test]
