@@ -701,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "muzic-source-spotify"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",

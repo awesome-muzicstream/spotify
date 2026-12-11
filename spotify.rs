@@ -1234,6 +1234,7 @@ window.onSpotifyWebPlaybackSDKReady = () => {
         const GET_ALBUM_HASH: &str = "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f";
         const ARTIST_OVERVIEW_HASH: &str = "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7";
         const HOME_HASH: &str = "b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b";
+        const GET_TRACK_HASH: &str = "e7b1bf4e95cb3d733d48b442f93006e9712fd504e8b88d7a82e6e3bac9306a6b";
         /// Most songs an embed page lists; longer playlists are cut.
         pub const EMBED_LIMIT: usize = 100;
 
@@ -1432,12 +1433,15 @@ window.onSpotifyWebPlaybackSDKReady = () => {
         // ---------- Pages ----------
 
         /// Album (`{album, tracks}`), artist (`{artist, sections}`), playlist (`{playlist, tracks, truncated}`) or track,
-        /// cached for an hour. Albums and artists from the web player, the embed page when that fails.
+        /// cached for an hour. Albums, artists and tracks from the web player, the embed page when that fails.
+        /// (Tracks too: importing hundreds of copied song links gets the embed pages answered with 429.)
         pub async fn meta(kind: &str, id: &str) -> Result<Value> {
             let (kind, id) = (kind.to_string(), id.to_string());
             memo(&format!("spotify:{kind}:{id}"), 3600, || async move {
-                if kind == "album" || kind == "artist" {
-                    let page = if kind == "album" {
+                if kind != "playlist" {
+                    let page = if kind == "track" {
+                        pathfinder("getTrack", GET_TRACK_HASH, json!({ "uri": format!("spotify:track:{id}") })).await.and_then(|d| parse_track(&d["trackUnion"]))
+                    } else if kind == "album" {
                         pathfinder("getAlbum", GET_ALBUM_HASH, json!({ "uri": format!("spotify:album:{id}"), "locale": "", "offset": 0, "limit": 300 }))
                             .await
                             .and_then(|d| parse_album(&id, &d["albumUnion"]))
@@ -1587,6 +1591,16 @@ window.onSpotifyWebPlaybackSDKReady = () => {
                 return Err(Error::not_found(&typename.to_lowercase()));
             }
             Ok((u["__typename"] == typename && (u["name"].is_string() || u["profile"]["name"].is_string())).then_some(u))
+        }
+
+        /// Track from the web player's `getTrack` (`data.trackUnion`).
+        pub fn parse_track(u: &Value) -> Result<Option<Value>> {
+            let Some(u) = union(u, "Track")? else { return Ok(None) };
+            let artists: Vec<Value> = items(&u["firstArtist"]).chain(items(&u["otherArtists"])).cloned().collect();
+            let mut t = u.clone();
+            t["artists"] = json!({ "items": artists });
+            t["album"] = u["albumOfTrack"].clone();
+            Ok(web_track(&t, None, None))
         }
 
         /// Album from the web player's `getAlbum` (`data.albumUnion`).
@@ -2201,6 +2215,18 @@ window.onSpotifyWebPlaybackSDKReady = () => {
             // Newer answers: `tracksV2.items[].item.data`
             let v2 = web::map_search(&json!({ "tracksV2": { "items": [{ "item": { "data": { "uri": "spotify:track:4PTG3Z6ehGkBFwjybzWkR8", "name": "X", "duration": { "totalMilliseconds": 1000 } } } }] } }));
             assert_eq!(v2["tracks"][0]["title"], "X");
+        }
+
+        #[test]
+        fn track_from_the_web_player() {
+            let t = web::parse_track(&fixture(include_str!("tests/fixtures/pathfinder-track.json"))).unwrap().unwrap();
+            assert_eq!(t["title"], "poster boy");
+            assert_eq!(t["artists"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect::<Vec<_>>(), ["2hollis", "Second"]);
+            assert_eq!(t["album"], json!({ "id": "2cwwBz019F7hQwggBShXCv", "title": "2" }));
+            assert_eq!(t["duration"], 121);
+            assert_eq!(t["explicit"], true);
+            assert!(t["cover"].as_str().unwrap().contains("ab67616d0000b273"));
+            assert_eq!(web::parse_track(&json!({ "__typename": "NotFound" })).unwrap_err().status, 404);
         }
 
         #[test]

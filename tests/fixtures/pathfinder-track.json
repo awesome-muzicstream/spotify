@@ -1,0 +1,59 @@
+{
+ "__typename": "Track",
+ "uri": "spotify:track:0Gz4Q1Bmyef5yA0G6LIIQZ",
+ "name": "poster boy",
+ "duration": {
+  "totalMilliseconds": 121089
+ },
+ "contentRating": {
+  "label": "EXPLICIT"
+ },
+ "albumOfTrack": {
+  "uri": "spotify:album:2cwwBz019F7hQwggBShXCv",
+  "name": "2",
+  "coverArt": {
+   "extractedColors": {
+    "colorRaw": {
+     "hex": "#D01010"
+    }
+   },
+   "sources": [
+    {
+     "height": 300,
+     "url": "https://i.scdn.co/image/ab67616d00001e02057d046c6dfb348e0215567c",
+     "width": 300
+    },
+    {
+     "height": 64,
+     "url": "https://i.scdn.co/image/ab67616d00004851057d046c6dfb348e0215567c",
+     "width": 64
+    },
+    {
+     "height": 640,
+     "url": "https://i.scdn.co/image/ab67616d0000b273057d046c6dfb348e0215567c",
+     "width": 640
+    }
+   ]
+  }
+ },
+ "firstArtist": {
+  "items": [
+   {
+    "uri": "spotify:artist:72NhFAGG5Pt91VbheJeEPG",
+    "profile": {
+     "name": "2hollis"
+    }
+   }
+  ]
+ },
+ "otherArtists": {
+  "items": [
+   {
+    "uri": "spotify:artist:6kz53iCdBSqhQCZ21CoLcc",
+    "profile": {
+     "name": "Second"
+    }
+   }
+  ]
+ }
+}
