@@ -461,6 +461,20 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
             }
             return Ok(Some(t));
         }
+        let mut want = want.clone();
+        // Only a link: read title and artist from the service it points to
+        if want["title"].as_str().unwrap_or("").is_empty()
+            && let Some(link) = want["link"].as_str().map(String::from)
+        {
+            let Ok(found) = import::read(&link).await else { return Ok(None) };
+            let song = &found["tracks"][0];
+            for k in ["title", "artists", "duration", "isrc"] {
+                if !song[k].is_null() && song[k] != 0 {
+                    want[k] = song[k].clone();
+                }
+            }
+        }
+        let want = &want;
         let title = want["title"].as_str().unwrap_or("");
         let artist = primary_artist(want);
         let dur = want["duration"].as_f64();
@@ -1796,6 +1810,9 @@ window.onSpotifyWebPlaybackSDKReady = () => {
             Youtube { playlist: bool, id: String },
             Apple { kind: String, id: String, country: String },
             Soundcloud { path: String },
+            Tidal { id: String },
+            Bandcamp { host: String, slug: String },
+            Jiosaavn { token: String },
             Short { url: String },
         }
 
@@ -1876,8 +1893,57 @@ window.onSpotifyWebPlaybackSDKReady = () => {
                 "soundcloud.com" if (parts.len() == 2 || (parts.len() == 3 && at(1) == "sets")) && parts.iter().all(|p| segment(p)) => {
                     (!["discover", "search", "you", "stream"].contains(&at(0))).then(|| Ref::Soundcloud { path: parts.join("/") })
                 }
+                // Songs only for the next three; /browse/track/<id> and /track/<id>
+                "tidal.com" | "listen.tidal.com" => {
+                    let i = usize::from(at(0) == "browse");
+                    (at(i) == "track" && digits(at(i + 1))).then(|| Ref::Tidal { id: at(i + 1).into() })
+                }
+                h if h.strip_suffix(".bandcamp.com").is_some_and(segment) && at(0) == "track" && segment(at(1)) => {
+                    Some(Ref::Bandcamp { host: h.into(), slug: at(1).into() })
+                }
+                "jiosaavn.com" if at(0) == "song" => {
+                    let token = at(2);
+                    // Tokens may contain `,` besides letters, digits, `_` and `-`
+                    (!token.is_empty() && token.len() <= 40 && token.chars().all(|c| c.is_ascii_alphanumeric() || "_-,".contains(c))).then(|| Ref::Jiosaavn { token: token.into() })
+                }
                 _ => None,
             }
+        }
+
+        fn unescape(s: &str) -> String {
+            s.replace("&quot;", "\"").replace("&#34;", "\"").replace("&#39;", "'").replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+        }
+
+        /// Content of a page's `og:<name>` meta tag.
+        fn og(html: &str, name: &str) -> Option<String> {
+            web::between(html, &format!("property=\"og:{name}\" content=\""), "\"").map(|v| unescape(v.trim())).filter(|v| !v.is_empty())
+        }
+
+        /// TIDAL's `og:title` is "Artist - Title".
+        pub fn parse_tidal(html: &str, link: &str) -> Result<Value> {
+            let full = og(html, "title").ok_or_else(|| Error::not_found("songs"))?;
+            let (artist, title) = full.split_once(" - ").unwrap_or(("", &full));
+            Ok(list(title, og(html, "image"), vec![item(title, artist, None, None, None, Some(link))], false))
+        }
+
+        /// Bandcamp's `og:title` is "Title, by Artist".
+        pub fn parse_bandcamp(html: &str, link: &str) -> Result<Value> {
+            let full = og(html, "title").ok_or_else(|| Error::not_found("songs"))?;
+            let (title, artist) = full.rsplit_once(", by ").unwrap_or((&full, ""));
+            Ok(list(title, og(html, "image"), vec![item(title, artist, None, None, None, Some(link))], false))
+        }
+
+        /// Answer of JioSaavn's `webapi.get` for one song.
+        pub fn parse_jiosaavn(data: &Value, link: &str) -> Result<Value> {
+            let song = std::iter::once(data)
+                .chain(data.as_object().into_iter().flat_map(|m| m.values()))
+                .find(|v| v["song"].is_string())
+                .ok_or_else(|| Error::not_found("songs"))?;
+            let text = |k: &str| unescape(song[k].as_str().unwrap_or(""));
+            let (title, artists) = (text("song"), text("primary_artists"));
+            let dur = song["duration"].as_str().and_then(|d| d.parse().ok()).or(song["duration"].as_u64());
+            let artist = artists.split(", ").next().unwrap_or("");
+            Ok(list(&title, song["image"].as_str().map(String::from), vec![item(&title, artist, Some(&text("album")), dur, None, Some(link))], false))
         }
 
         /// A song of another service as a track; its own link is its ID and `origin`.
@@ -1920,6 +1986,18 @@ window.onSpotifyWebPlaybackSDKReady = () => {
                 Ref::Youtube { playlist, id } => youtube(playlist, &id).await?,
                 Ref::Apple { kind, id, country } => apple(&kind, &id, &country).await?,
                 Ref::Soundcloud { path } => parse_soundcloud(&web::get(&format!("https://soundcloud.com/{path}"), &[]).await?)?,
+                Ref::Tidal { id } => {
+                    let link = format!("https://tidal.com/browse/track/{id}");
+                    parse_tidal(&web::get(&link, &[]).await?, &link)?
+                }
+                Ref::Bandcamp { host, slug } => {
+                    let link = format!("https://{host}/track/{slug}");
+                    parse_bandcamp(&web::get(&link, &[]).await?, &link)?
+                }
+                Ref::Jiosaavn { token } => {
+                    let d = web::get_json(&format!("https://www.jiosaavn.com/api.php?__call=webapi.get&token={}&type=song&cc=in&_marker=0&_format=json", enc(&token)), &[]).await?;
+                    parse_jiosaavn(&d, input.trim())?
+                }
                 Ref::Short { .. } => unreachable!("resolved above"),
             };
             let tracks = out["tracks"].as_array_mut().ok_or_else(|| Error::not_found("songs"))?;
@@ -2291,6 +2369,22 @@ window.onSpotifyWebPlaybackSDKReady = () => {
             assert_eq!(web::best(&both, "Never Gonna Give You Up", "Rick Astley", Some(213.0), 3).unwrap()["id"], "studio");
             assert_eq!(web::best(&both, "Never Gonna Give You Up (Live)", "Rick Astley", None, 3).unwrap()["id"], "live");
             assert!(web::best(&json!([studio]), "Something", "Rick Astley", None, 3).is_none());
+        }
+
+        #[test]
+        fn tidal_bandcamp_jiosaavn() {
+            use import::{Ref, parse_bandcamp, parse_jiosaavn, parse_link, parse_tidal};
+            assert_eq!(parse_link("https://tidal.com/browse/track/1550546"), Some(Ref::Tidal { id: "1550546".into() }));
+            assert_eq!(parse_link("https://tidal.com/track/1550546/u"), Some(Ref::Tidal { id: "1550546".into() }));
+            assert_eq!(parse_link("https://c418.bandcamp.com/track/sweden"), Some(Ref::Bandcamp { host: "c418.bandcamp.com".into(), slug: "sweden".into() }));
+            assert_eq!(parse_link("https://www.jiosaavn.com/song/tum-hi-ho/EToxUyFpcwQ"), Some(Ref::Jiosaavn { token: "EToxUyFpcwQ".into() }));
+            assert_eq!(parse_link("https://evil.com.bandcamp.com.example/track/x"), None);
+            let t = parse_tidal(r#"<meta property="og:title" content="Daft Punk - One More Time">"#, "https://tidal.com/browse/track/1").unwrap();
+            assert_eq!((&t["tracks"][0]["title"], &t["tracks"][0]["artists"][0]["name"]), (&json!("One More Time"), &json!("Daft Punk")));
+            let b = parse_bandcamp(r#"<meta property="og:title" content="Sweden, by C418">"#, "https://c418.bandcamp.com/track/sweden").unwrap();
+            assert_eq!((&b["tracks"][0]["title"], &b["tracks"][0]["artists"][0]["name"]), (&json!("Sweden"), &json!("C418")));
+            let j = parse_jiosaavn(&json!({ "abc": { "song": "Tum Hi Ho", "primary_artists": "Mithoon, Arijit Singh", "duration": "262" } }), "https://www.jiosaavn.com/song/a/b").unwrap();
+            assert_eq!((&j["tracks"][0]["artists"][0]["name"], &j["tracks"][0]["duration"]), (&json!("Mithoon"), &json!(262)));
         }
 
         #[test]
