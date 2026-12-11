@@ -453,9 +453,18 @@ p,li{{color:#c8d2df}}code{{background:#121a26;padding:2px 6px;border-radius:5px}
         if let Some(id) = want["link"].as_str().and_then(track_id) {
             let mut t = want.clone();
             t["origin"] = spotify_link("track", &id).into();
-            t["id"] = id.into();
+            t["id"] = id.clone().into();
             t["type"] = "track".into();
+            // `wantCover`: the player shows this song and has no cover yet (one request, only for songs on screen)
+            if want["wantCover"] == true
+                && t["cover"].is_null()
+                && let Ok(found) = import::read(&spotify_link("track", &id)).await
+                && let Some(c) = found["cover"].as_str().or(found["tracks"][0]["cover"].as_str())
+            {
+                t["cover"] = c.into();
+            }
             if let Some(o) = t.as_object_mut() {
+                o.remove("wantCover");
                 o.remove("link");
                 o.retain(|_, v| !v.is_null());
             }
@@ -3099,6 +3108,12 @@ pub mod shared {
             "play": extra["play"],
             "formats": formats,
             "contact": pick("SOURCE_CONTACT", "contact", ""),
+            // Playlists come as CSV files; the player offers this in its "+" menu (docs/SOURCE-API.md, `importFile`)
+            "importFile": {
+                "label": "Import from Spotify",
+                "help": "https://exportify.net",
+                "hint": "Export your playlists as CSV with Exportify (sign in there with Spotify, then “Export All” or pick playlists), unpack the ZIP and choose the CSV files here. Each file becomes a playlist; songs are looked up only when they are shown.",
+            },
         });
         if let Some(o) = m.as_object_mut() {
             o.retain(|_, v| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()));
